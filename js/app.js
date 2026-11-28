@@ -5,11 +5,13 @@ import { level } from "./srs.js";
 import { speak, speakSequence, stopSpeaking, onSpeechFail, voiceInfo, canListen, listen } from "./speech.js";
 import { h, toast, speakerIcon, micIcon, safeHtml, pick, icon, confetti } from "./ui.js";
 import { viewChatList, viewChat } from "./chat.js";
+import { viewDecks, viewCards } from "./cards.js";
 import { lessonPrompt, expandPrompt, parseLessonJSON, parseSimple, mergeLesson, askClaude, slug } from "./importer.js";
 
 const app = document.getElementById("app");
 const nav = document.getElementById("nav");
 let session = null;
+let leaveFn = null;
 
 build();
 
@@ -20,22 +22,24 @@ const routes = {
   home: viewHome, lessons: viewLessons, lesson: viewLesson, add: viewAdd, expand: viewExpand,
   grammar: viewGrammar, pattern: viewPattern, verbs: viewVerbs, base: viewBase, topic: viewTopic,
   settings: viewSettings, learn: viewLearn, help: viewHelp,
+  cards: (arg) => (arg ? viewCards(app, arg, back("cards", "Fiszki"), (fn) => (leaveFn = fn)) : viewDecks(app, page)),
   chat: (id) => (id ? viewChat(app, id, back("chat", "Rozmowy")) : viewChatList(app, page)),
 };
 function go(path) { location.hash = "#/" + path; }
 function route() {
   if (session) { session.stop(); session = null; }
+  if (leaveFn) { leaveFn(); leaveFn = null; }
   stopSpeaking();
   const [name, ...rest] = location.hash.replace(/^#\/?/, "").split("/");
   const arg = rest.map(decodeURIComponent).join("/");
-  document.body.classList.toggle("in-session", name === "learn");
+  document.body.classList.toggle("in-session", name === "learn" || (name === "cards" && rest.length > 0));
   document.body.classList.remove("in-chat");
   nav.querySelectorAll("a").forEach((a) => a.classList.toggle("active", a.dataset.tab === tabOf(name || "home")));
   app.replaceChildren();
   (routes[name] || viewHome)(arg);
   window.scrollTo(0, 0);
 }
-const tabOf = (n) => ({ lesson: "lessons", add: "lessons", expand: "lessons", pattern: "grammar", verbs: "grammar", topic: "base", help: "settings" }[n] || n);
+const tabOf = (n) => ({ lesson: "lessons", add: "lessons", expand: "lessons", pattern: "grammar", verbs: "grammar", topic: "cards", base: "cards", help: "settings" }[n] || n);
 addEventListener("hashchange", route);
 
 // Ikony w dolnym menu
@@ -154,7 +158,7 @@ function viewHome() {
       tile("lessons", "book", "Lekcje", `${lessons.length} ${lessons.length === 1 ? "lekcja" : "lekcji"}`, "t-violet"),
       tile("chat", "chat", "Rozmowa z AI", "scenki i luźna rozmowa", "t-teal"),
       tile("grammar", "puzzle", "Budowanie zdań", `${PATTERNS.length} schematów`, "t-violet"),
-      tile("base", "library", "Baza słówek", `${known} dobrze znanych`, "t-amber"),
+      tile("cards", "cards", "Fiszki", `${known} dobrze znanych słów`, "t-amber"),
       mistakes ? h("a", { class: "tile t-rose", href: learnHref({ type: "mistakes" }) }, h("span", { class: "tile-ic", html: icon("target") }), h("b", {}, "Moje błędy"), h("small", {}, `${mistakes} do poprawy`))
         : tile("add", "plus", "Dodaj lekcję", "po zajęciach", "t-rose")),
 
