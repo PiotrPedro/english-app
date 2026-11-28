@@ -50,7 +50,7 @@ export function voiceInfo() {
 
 export function onSpeechFail(fn) { failListener = fn; }
 
-export function speak(text, { rate } = {}) {
+export function speak(text, { rate, onend } = {}) {
   if (!synth || !text) return;
   unlock();
   const clean = String(text).split("||")[0].replace(/\(.*?\)/g, "").replace(/\s\/\s/g, ", ").replace(/…|\.\.\./g, ", ").replace(/\bsb\b/g, "somebody").replace(/\bsth\b/g, "something");
@@ -63,6 +63,7 @@ export function speak(text, { rate } = {}) {
   u.volume = 1;
   let started = false;
   u.onstart = () => { started = true; failCount = 0; };
+  if (onend) u.onend = () => { if (current === u) onend(); };
   u.onerror = (e) => { if (e.error !== "interrupted" && e.error !== "canceled") report(); };
   current = u;
   if (synth.speaking || synth.pending) synth.cancel();

@@ -160,3 +160,35 @@ export function slug(s) {
   return (s || "lekcja").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/ł/g, "l")
     .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) + "-" + Date.now().toString(36);
 }
+
+// ---------- Rozmowy z AI ----------
+let clientPromise = null;
+async function getClient() {
+  const { apiKey } = settings();
+  if (!apiKey) throw new Error("Brak klucza API – dodaj go w Ustawieniach.");
+  if (!clientPromise || clientPromise.key !== apiKey) {
+    const p = import("https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.7.0/+esm").then(({ default: Anthropic }) => new Anthropic({ apiKey, dangerouslyAllowBrowser: true }));
+    p.key = apiKey; clientPromise = p;
+  }
+  return clientPromise;
+}
+
+// Jedno zapytanie zwracające JSON zgodny ze schematem (structured outputs).
+export async function askJSON({ system, messages, schema, maxTokens = 2000, model }) {
+  const client = await getClient();
+  const m = model || settings().chatModel || settings().model || "claude-opus-5-5";
+  const params = {
+    model: m,
+    max_tokens: maxTokens,
+    system,
+    messages,
+    output_config: { effort: "low", format: { type: "json_schema", schema } },
+  };
+  // Serwerowy fallback po odmowie – dostępny dla Opus/Sonnet, nie dla Haiku
+  if (!m.includes("haiku")) { params.betas = ["server-side-fallback-2026-07-01"]; params.fallbacks = "default"; }
+  const msg = await client.beta.messages.create(params);
+  if (msg.stop_reason === "refusal") throw new Error("Model odmówił odpowiedzi – spróbuj inaczej sformułować wypowiedź.");
+  if (msg.stop_reason === "max_tokens") throw new Error("Odpowiedź została ucięta – spróbuj jeszcze raz.");
+  const text = msg.content.filter((b) => b.type === "text").map((b) => b.text).join("");
+  return JSON.parse(text);
+}

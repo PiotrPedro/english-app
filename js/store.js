@@ -13,6 +13,7 @@ const DEFAULTS = {
     autoSpeak: true,
     apiKey: "",
     model: "claude-opus-5-5",
+    chatModel: "claude-opus-5-5",
     baseEnabled: true,   // czy dokładać nowe słowa z bazy
     grammarEnabled: true,
   },

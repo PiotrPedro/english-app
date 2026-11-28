@@ -4,6 +4,7 @@ import { Session, dueItems, newCandidates, newLeftToday, scopeItems } from "./se
 import { level } from "./srs.js";
 import { speak, speakSequence, stopSpeaking, onSpeechFail, voiceInfo, canListen, listen } from "./speech.js";
 import { h, toast, speakerIcon, micIcon, safeHtml, pick, icon, confetti } from "./ui.js";
+import { viewChatList, viewChat } from "./chat.js";
 import { lessonPrompt, expandPrompt, parseLessonJSON, parseSimple, mergeLesson, askClaude, slug } from "./importer.js";
 
 const app = document.getElementById("app");
@@ -19,6 +20,7 @@ const routes = {
   home: viewHome, lessons: viewLessons, lesson: viewLesson, add: viewAdd, expand: viewExpand,
   grammar: viewGrammar, pattern: viewPattern, verbs: viewVerbs, base: viewBase, topic: viewTopic,
   settings: viewSettings, learn: viewLearn, help: viewHelp,
+  chat: (id) => (id ? viewChat(app, id, back("chat", "Rozmowy")) : viewChatList(app, page)),
 };
 function go(path) { location.hash = "#/" + path; }
 function route() {
@@ -27,6 +29,7 @@ function route() {
   const [name, ...rest] = location.hash.replace(/^#\/?/, "").split("/");
   const arg = rest.map(decodeURIComponent).join("/");
   document.body.classList.toggle("in-session", name === "learn");
+  document.body.classList.remove("in-chat");
   nav.querySelectorAll("a").forEach((a) => a.classList.toggle("active", a.dataset.tab === tabOf(name || "home")));
   app.replaceChildren();
   (routes[name] || viewHome)(arg);
@@ -133,7 +136,9 @@ function viewHome() {
         h("div", {},
           h("div", { class: "hero-hello" }, hour < 12 ? "Dzień dobry 👋" : hour < 18 ? "Cześć 👋" : "Dobry wieczór 👋"),
           h("div", { class: "hero-sub" }, `Poziom ${xp.lv} · ${totalXp()} XP`)),
-        h("div", { class: "streak" + (st ? " on" : "") }, h("span", {}, "🔥"), h("b", {}, String(st)))),
+        h("div", { class: "row gap" },
+          h("div", { class: "streak" + (st ? " on" : "") }, h("span", {}, "🔥"), h("b", {}, String(st))),
+          h("a", { class: "hero-gear", href: "#/settings", "aria-label": "Ustawienia", html: icon("settings", 20) }))),
       h("div", { class: "hero-main" },
         h("div", { class: "ring big", style: `--p:${pct}` }, h("div", {}, h("b", {}, String(mins)), h("small", {}, `/ ${goal} min`))),
         h("div", { class: "grow" },
@@ -147,7 +152,8 @@ function viewHome() {
 
     h("div", { class: "tiles" },
       tile("lessons", "book", "Lekcje", `${lessons.length} ${lessons.length === 1 ? "lekcja" : "lekcji"}`, "t-violet"),
-      tile("grammar", "puzzle", "Budowanie zdań", `${PATTERNS.length} schematów`, "t-teal"),
+      tile("chat", "chat", "Rozmowa z AI", "scenki i luźna rozmowa", "t-teal"),
+      tile("grammar", "puzzle", "Budowanie zdań", `${PATTERNS.length} schematów`, "t-violet"),
       tile("base", "library", "Baza słówek", `${known} dobrze znanych`, "t-amber"),
       mistakes ? h("a", { class: "tile t-rose", href: learnHref({ type: "mistakes" }) }, h("span", { class: "tile-ic", html: icon("target") }), h("b", {}, "Moje błędy"), h("small", {}, `${mistakes} do poprawy`))
         : tile("add", "plus", "Dodaj lekcję", "po zajęciach", "t-rose")),
@@ -556,7 +562,8 @@ function viewSettings() {
       h("h2", {}, "Claude API (opcjonalnie)"),
       h("p", { class: "muted small" }, "Z kluczem API lekcje tworzą się jednym przyciskiem. Bez klucza używasz aplikacji Claude (kopiuj–wklej) i wynik jest ten sam. Klucz jest zapisany tylko w tym telefonie. Koszt: zwykle kilkanaście groszy za lekcję."),
       field("Klucz API", h("input", { class: "text-input", type: "password", value: s.apiKey, placeholder: "sk-ant-…", autocomplete: "off", onchange: (e) => { s.apiKey = e.target.value.trim(); save(); } }), "Klucz utworzysz na platform.claude.com → API Keys."),
-      field("Model", sel("model", [["claude-opus-5-5", "Claude Opus 5.5 (najlepsza jakość)"], ["claude-sonnet-5-5", "Claude Sonnet 5.5 (taniej)"], ["claude-haiku-5-5", "Claude Haiku 5.5 (najtaniej)"]]))),
+      field("Model do tworzenia lekcji", sel("model", [["claude-opus-5-5", "Claude Opus 5.5 (najlepsza jakość)"], ["claude-sonnet-5-5", "Claude Sonnet 5.5 (taniej)"], ["claude-haiku-5-5", "Claude Haiku 5.5 (najtaniej)"]])),
+      field("Model do rozmów", sel("chatModel", [["claude-opus-5-5", "Claude Opus 5.5 (najlepsze poprawki)"], ["claude-sonnet-5-5", "Claude Sonnet 5.5 (szybciej, taniej)"], ["claude-haiku-5-5", "Claude Haiku 5.5 (najszybciej, ułamek grosza)"]]), "Przy rozmowie głosowej liczy się szybkość odpowiedzi – Sonnet lub Haiku odpowiadają szybciej.")),
     h("div", { class: "card" },
       h("h2", {}, "Kopia zapasowa"),
       h("p", { class: "muted small" }, "Postęp jest zapisany tylko w tym telefonie. Rób czasem kopię, przyda się przy zmianie telefonu."),

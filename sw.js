@@ -1,9 +1,9 @@
 // Service worker: aplikacja działa offline. Najpierw sieć (świeże wersje), w razie braku – pamięć podręczna.
-const CACHE = "english-coach-v2";
+const CACHE = "english-coach-v3";
 const FILES = [
   "./", "./index.html", "./css/style.css", "./manifest.webmanifest",
   "./js/app.js", "./js/content.js", "./js/store.js", "./js/session.js", "./js/srs.js",
-  "./js/check.js", "./js/speech.js", "./js/ui.js", "./js/importer.js",
+  "./js/check.js", "./js/speech.js", "./js/ui.js", "./js/importer.js", "./js/chat.js",
   "./data/words.js", "./data/phrases.js", "./data/grammar.js", "./data/lessons.js",
   "./icons/icon.svg", "./icons/icon-180.png", "./icons/icon-192.png", "./icons/icon-512.png",
 ];
