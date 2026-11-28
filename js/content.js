@@ -3,6 +3,7 @@ import { WORDS_RAW } from "../data/words.js";
 import { PHRASES_RAW } from "../data/phrases.js";
 import { PATTERNS, IRREGULAR_RAW } from "../data/grammar.js";
 import { BUILTIN_LESSONS } from "../data/lessons.js";
+import { ADVANCED_RAW } from "../data/advanced.js";
 import { S } from "./store.js";
 
 export const norm = (s) => String(s || "").toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, " ").trim();
@@ -23,6 +24,10 @@ export let ITEMS = new Map();    // id -> item
 export let ORDER = [];           // kolejność wprowadzania nowych kart (baza)
 export const WORD_TOPICS = [];
 export const PHRASE_TOPICS = [];
+export const LEVELS = ["A2", "B1", "B2", "C1"];
+export const LEVEL_NAMES = { A2: "A1–A2 · podstawy", B1: "B1 · średnio zaawansowany", B2: "B2 · wyższy średni", C1: "C1 · zaawansowany" };
+export const LEVEL_TOPICS = { A2: [], B1: [], B2: [], C1: [] };
+export const levelRank = (l) => Math.max(0, LEVELS.indexOf(l || "A2"));
 export { PATTERNS };
 
 export function allLessons() {
@@ -45,7 +50,14 @@ function add(item) {
     if (item.src.startsWith("L:")) {
       // Lekcja wzbogaca dane z bazy (przykłady, kolokacje), ale temat zostaje z bazy
       ITEMS.set(item.id, { ...prev, ...item, topic: prev.src.startsWith("L:") ? item.topic : prev.topic, src: prev.src, srcs: [...new Set([...prev.srcs, item.src])] });
-    } else if (!prev.srcs.includes(item.src)) prev.srcs.push(item.src);
+    } else {
+      if (!prev.srcs.includes(item.src)) prev.srcs.push(item.src);
+      if (item.src === "adv") {
+        prev.topics = [...new Set([...(prev.topics || [prev.topic]), item.topic])];
+        prev.examples = [...(prev.examples || []), ...(item.examples || [])];
+        if (prev.level === "A2") prev.level = item.level;
+      }
+    }
     return;
   }
   item.srcs = [item.src];
@@ -58,13 +70,14 @@ export const sentId = (en) => "s:" + norm(en.split("||")[0]).replace(/[.!?,]/g, 
 export function build() {
   ITEMS = new Map(); ORDER = []; formIndex = null;
   WORD_TOPICS.length = 0; PHRASE_TOPICS.length = 0;
+  for (const l of LEVELS) LEVEL_TOPICS[l].length = 0;
 
   for (const w of parseSections(WORDS_RAW)) {
-    add({ id: wordId(w.en), kind: "word", en: w.en, pl: w.pl, topic: w.topic, src: "base", examples: [] });
+    add({ id: wordId(w.en), kind: "word", en: w.en, pl: w.pl, topic: w.topic, src: "base", level: "A2", examples: [] });
     if (!WORD_TOPICS.includes(w.topic)) WORD_TOPICS.push(w.topic);
   }
   for (const p of parseSections(PHRASES_RAW)) {
-    add({ id: "p:" + norm(p.en), kind: "phrase", en: p.en, pl: p.pl, topic: p.topic, src: "phrases", examples: [] });
+    add({ id: "p:" + norm(p.en), kind: "phrase", en: p.en, pl: p.pl, topic: p.topic, src: "phrases", level: "A2", examples: [] });
     if (!PHRASE_TOPICS.includes(p.topic)) PHRASE_TOPICS.push(p.topic);
   }
   const words = [...ITEMS.values()].filter((i) => i.kind === "word").map((i) => i.id);
@@ -72,6 +85,34 @@ export function build() {
   let pi = 0;
   words.forEach((id, i) => { ORDER.push(id); if (i % 3 === 2 && pi < phrases.length) ORDER.push(phrases[pi++]); });
   while (pi < phrases.length) ORDER.push(phrases[pi++]);
+  LEVEL_TOPICS.A2.push(...WORD_TOPICS, ...PHRASE_TOPICS);
+
+  // Słownictwo B1–C1 z przykładami
+  let level = "B1", atopic = "";
+  const advOrder = { B1: [], B2: [], C1: [] };
+  for (const raw of ADVANCED_RAW.split("\n")) {
+    const l = raw.trim();
+    if (!l) continue;
+    if (l.startsWith("## ")) {
+      const [lv, t] = l.slice(3).split("|").map((x) => x.trim());
+      level = lv; atopic = `${lv} · ${t}`;
+      if (!LEVEL_TOPICS[lv].includes(atopic)) LEVEL_TOPICS[lv].push(atopic);
+      continue;
+    }
+    const [en, pl, ex, exPl] = l.split("|").map((x) => x.trim());
+    if (!en || !pl) continue;
+    const id = wordId(en);
+    const existed = ITEMS.has(id);
+    add({ id, kind: en.split(" ").length > 3 ? "phrase" : "word", en, pl, topic: atopic, src: "adv", level, examples: ex ? [[ex, exPl || ""]] : [] });
+    if (!existed) advOrder[level].push(id);
+  }
+  // przeplot tematów w obrębie poziomu
+  for (const lv of ["B1", "B2", "C1"]) {
+    const groups = new Map();
+    for (const id of advOrder[lv]) { const t = ITEMS.get(id).topic; if (!groups.has(t)) groups.set(t, []); groups.get(t).push(id); }
+    const lists = [...groups.values()];
+    for (let k = 0; lists.some((g) => k < g.length); k++) for (const g of lists) if (k < g.length) ORDER.push(g[k]);
+  }
 
   for (const p of PATTERNS) {
     for (const [pl, en] of p.sentences) add({ id: sentId(en), kind: "sentence", en, pl, topic: p.title, src: "g:" + p.id });

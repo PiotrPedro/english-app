@@ -1,5 +1,5 @@
 // Sesja nauki: układanie kolejki i ćwiczenia.
-import { ITEMS, ORDER, allLessons, itemsOf, mainEn, PATTERNS, hintsFor, sentencesOf } from "./content.js";
+import { ITEMS, ORDER, allLessons, itemsOf, mainEn, PATTERNS, hintsFor, sentencesOf, levelRank } from "./content.js";
 import { S, settings, today, save } from "./store.js";
 import { review } from "./srs.js";
 import { check, variants, canon } from "./check.js";
@@ -16,7 +16,7 @@ export function scopeItems(scope) {
     case "lesson": return itemsOf("L:" + scope.id);
     case "pattern": return itemsOf("g:" + scope.id);
     case "verbs": return itemsOf("verbs");
-    case "topic": return [...ITEMS.values()].filter((i) => i.topic === scope.topic && i.srcs.some((s) => s === "base" || s === "phrases"));
+    case "topic": return [...ITEMS.values()].filter((i) => (i.topic === scope.topic || i.topics?.includes(scope.topic)) && i.srcs.some((s) => s === "base" || s === "phrases" || s === "adv"));
     case "mistakes": return [...ITEMS.values()].filter((i) => prog(i.id)?.lapses > 0 || prog(i.id)?.lastG === 1);
     default: return [...ITEMS.values()];
   }
@@ -46,7 +46,8 @@ export function newCandidates(scope = { type: "daily" }) {
   const push = (i) => { if (i && fresh(i) && !seen.has(i.id)) { seen.add(i.id); out.push(i); } };
   const lessons = [...allLessons()].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
   for (const L of lessons) newCandidates({ type: "lesson", id: L.id }).forEach(push);
-  const base = settings().baseEnabled ? ORDER.map((id) => ITEMS.get(id)) : [];
+  const minL = levelRank(settings().minLevel || "B1");
+  const base = settings().baseEnabled ? ORDER.map((id) => ITEMS.get(id)).filter((i) => i && levelRank(i.level) >= minL) : [];
   const gram = settings().grammarEnabled ? PATTERNS.flatMap((p) => itemsOf("g:" + p.id)) : [];
   let gi = 0;
   base.forEach((it, i) => { push(it); if (i % 3 === 2 && gi < gram.length) push(gram[gi++]); });

@@ -15,6 +15,7 @@ const DEFAULTS = {
     model: "claude-opus-5-5",
     chatModel: "claude-opus-5-5",
     baseEnabled: true,   // czy dokładać nowe słowa z bazy
+    minLevel: "B1",      // od jakiego poziomu dokładać nowe słowa z bazy
     grammarEnabled: true,
   },
   hidden: {},            // id -> true (karty wyłączone z nauki)

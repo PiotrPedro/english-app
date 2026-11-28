@@ -1,16 +1,17 @@
 // Klasyczne fiszki: przesuń w prawo = znam, w lewo = nie znam, dotknij = odwróć.
 // Wyniki trafiają do tego samego harmonogramu powtórek (FSRS) co reszta aplikacji.
-import { ITEMS, allLessons, itemsOf, WORD_TOPICS, PHRASE_TOPICS, mainEn } from "./content.js";
+import { ITEMS, allLessons, itemsOf, WORD_TOPICS, PHRASE_TOPICS, mainEn, LEVEL_TOPICS, LEVEL_NAMES } from "./content.js";
 import { S, settings, save, today } from "./store.js";
 import { review, level } from "./srs.js";
 import { speak, stopSpeaking } from "./speech.js";
 import { h, shuffle, speakerIcon, icon, confetti } from "./ui.js";
 
-const prefs = () => (S().cardPrefs ||= { dir: "en", size: 20 });
+const prefs = () => { const p = (S().cardPrefs ||= { dir: "en", size: 20 }); p.level ||= "all"; return p; };
+const levelOk = (i) => { const l = prefs().level; return l === "all" || (i.level || "A2") === l; };
 const isCard = (i) => (i.kind === "word" || i.kind === "phrase" || i.kind === "verb") && !S().hidden[i.id];
 
 function deckItems(deck) {
-  const all = [...ITEMS.values()].filter(isCard);
+  const all = [...ITEMS.values()].filter(isCard).filter(levelOk);
   const p = S().progress;
   switch (deck.type) {
     case "mix": return all;
@@ -19,7 +20,7 @@ function deckItems(deck) {
     case "hard": return all.filter((i) => p[i.id]?.lapses > 0 || p[i.id]?.lastG === 1 || (p[i.id]?.reps && p[i.id].d > 7));
     case "known": return all.filter((i) => level(p[i.id]) >= 3);
     case "lesson": return itemsOf("L:" + deck.id).filter(isCard);
-    case "topic": return all.filter((i) => i.topic === deck.topic && i.srcs.some((s) => s === "base" || s === "phrases"));
+    case "topic": return [...ITEMS.values()].filter(isCard).filter((i) => (i.topic === deck.topic || i.topics?.includes(deck.topic)) && i.srcs.some((s) => s === "base" || s === "phrases" || s === "adv"));
     case "verbs": return itemsOf("verbs").filter(isCard);
     default: return all;
   }
@@ -52,8 +53,8 @@ export function viewDecks(app, page) {
     return h("a", { class: "deck " + cls + (n ? "" : " empty"), href: n ? href(deck) : null },
       h("span", { class: "deck-emoji" }, emoji), h("b", {}, title), h("small", {}, `${n} kart`));
   };
-  const seg = (key, opts) => h("div", { class: "seg" }, ...opts.map(([v, l]) => h("button", {
-    class: pr[key] === v ? "on" : "", onclick: (e) => { pr[key] = v; save(); e.currentTarget.parentElement.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b === e.currentTarget)); },
+  const seg = (key, opts, rerender) => h("div", { class: "seg" }, ...opts.map(([v, l]) => h("button", {
+    class: pr[key] === v ? "on" : "", onclick: (e) => { pr[key] = v; save(); if (rerender) { const y = scrollY; app.replaceChildren(); viewDecks(app, page); scrollTo(0, y); return; } e.currentTarget.parentElement.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b === e.currentTarget)); },
   }, l)));
   const lessons = [...allLessons()].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
 
@@ -61,6 +62,8 @@ export function viewDecks(app, page) {
     h("div", { class: "card opts" },
       h("div", { class: "label" }, "Strona przednia"),
       seg("dir", [["en", "🇬🇧 angielski"], ["pl", "🇵🇱 polski"], ["mix", "🔀 na zmianę"]]),
+      h("div", { class: "label", style: "margin-top:12px" }, "Poziom (dla talii u góry)"),
+      seg("level", [["all", "Wszystkie"], ["A2", "A2"], ["B1", "B1"], ["B2", "B2"], ["C1", "C1"]], true),
       h("div", { class: "label", style: "margin-top:12px" }, "Liczba kart"),
       seg("size", [[10, "10"], [20, "20"], [40, "40"], [100, "100"]])),
     h("div", { class: "decks" },
@@ -71,15 +74,20 @@ export function viewDecks(app, page) {
       deckTile({ type: "known" }, "✅", "Już znam – utrwal", "d-green"),
       deckTile({ type: "verbs" }, "🔁", "Czasowniki nieregularne", "d-blue")),
     lessons.length ? [h("h2", {}, "Z lekcji"), h("div", { class: "decks" }, ...lessons.map((L) => deckTile({ type: "lesson", id: L.id }, "📒", L.title)))] : null,
-    h("h2", {}, "Tematy – słówka"),
+    ...["C1", "B2", "B1"].flatMap((lv) => [h("h2", {}, LEVEL_NAMES[lv]), h("div", { class: "decks" }, ...LEVEL_TOPICS[lv].map((t) => deckTile({ type: "topic", topic: t }, topicEmoji(t), t.replace(/^\w\d · /, ""), "lv-" + lv)))]),
+    h("h2", {}, "A1–A2 · słówka podstawowe"),
     h("div", { class: "decks" }, ...WORD_TOPICS.map((t) => deckTile({ type: "topic", topic: t }, topicEmoji(t), t))),
-    h("h2", {}, "Tematy – zwroty"),
+    h("h2", {}, "A1–A2 · zwroty"),
     h("div", { class: "decks" }, ...PHRASE_TOPICS.map((t) => deckTile({ type: "topic", topic: t }, "💬", t))),
     h("a", { class: "btn ghost block", href: "#/base" }, "📚 Przeglądaj całą bazę i wyszukiwarkę"),
   );
 }
 
 function topicEmoji(t) {
+  const sub = t.replace(/^\w\d · /, "");
+  const adv = [["Phrasal", "🧗"], ["Kolokacje", "🔗"], ["Idiomy", "🎭"], ["Opinie", "💬"], ["Wyrażenia", "🧠"], ["Zaawansowane czas", "⚙️"], ["Zaawansowane przym", "💎"], ["Przymiotniki i opisy", "🎨"], ["Codzienne", "☀️"], ["Ludzie i emocje", "💞"], ["Praca", "💼"], ["Społeczeństwo", "🌍"]];
+  const hit = adv.find(([k]) => sub.startsWith(k));
+  if (hit && sub !== t) return hit[1];
   const m = [["Słowa-klucze", "🔑"], ["Czasowniki", "🏃"], ["Przymiotniki", "🎨"], ["Czas", "🗓️"], ["Ludzie", "👨‍👩‍👧"], ["Dom", "🏠"], ["Jedzenie", "🍽️"], ["Praca", "💼"], ["Miasto", "🚆"], ["Zakupy", "🛍️"], ["Zdrowie", "🩺"], ["Uczucia", "💭"], ["Natura", "🌦️"], ["Technologia", "📱"], ["Społeczeństwo", "🏛️"]];
   return (m.find(([k]) => t.startsWith(k)) || [, "📘"])[1];
 }
@@ -159,7 +167,7 @@ export function viewCards(app, arg, back, onLeave) {
     const card = h("div", { class: "fc" },
       h("div", { class: "fc-inner" },
         h("div", { class: "fc-face front" },
-          h("div", { class: "fc-meta" }, h("span", { class: "fc-badge" }, badge), h("span", {}, frontIsEn ? "🇬🇧" : "🇵🇱")),
+          h("div", { class: "fc-meta" }, h("span", { class: "fc-badge" }, (item.level ? item.level + " · " : "") + badge), h("span", {}, frontIsEn ? "🇬🇧" : "🇵🇱")),
           h("div", { class: "fc-center" }, ...(frontIsEn ? faceEn(item) : facePl(item)).filter(Boolean)),
           h("div", { class: "fc-hint" }, "dotknij, aby odwrócić")),
         h("div", { class: "fc-face back" },

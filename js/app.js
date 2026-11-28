@@ -1,3 +1,4 @@
+import { LEVEL_TOPICS, LEVEL_NAMES } from "./content.js";
 import { build, ITEMS, allLessons, itemsOf, PATTERNS, WORD_TOPICS, PHRASE_TOPICS, mainEn, norm, sentencesOf, examplesOf } from "./content.js";
 import { S, settings, save, today, streak, exportData, importData, resetAll, todayKey, totalXp } from "./store.js";
 import { Session, dueItems, newCandidates, newLeftToday, scopeItems } from "./session.js";
@@ -517,8 +518,10 @@ function viewBase() {
     return h("a", { class: "topic", href: "#/topic/" + encodeURIComponent(t) },
       h("div", { class: "topic-name" }, t), h("small", {}, `${pr.learned}/${pr.total}`), miniBar(pr.pct));
   };
-  topicsBox.append(h("h2", {}, "Słówka"), h("div", { class: "topics" }, ...WORD_TOPICS.map(topicCard)),
-    h("h2", {}, "Zwroty na co dzień"), h("div", { class: "topics" }, ...PHRASE_TOPICS.map(topicCard)));
+  topicsBox.append(
+    ...["C1", "B2", "B1"].flatMap((lv) => [h("h2", {}, LEVEL_NAMES[lv]), h("div", { class: "topics" }, ...LEVEL_TOPICS[lv].map(topicCard))]),
+    h("h2", {}, "A1–A2 · słówka podstawowe"), h("div", { class: "topics" }, ...WORD_TOPICS.map(topicCard)),
+    h("h2", {}, "A1–A2 · zwroty na co dzień"), h("div", { class: "topics" }, ...PHRASE_TOPICS.map(topicCard)));
   page("Baza", "Najpotrzebniejsze słowa i gotowe zwroty. Codzienna sesja dokłada je sama, ale możesz też uczyć się wybranego tematu.", search, results, topicsBox);
 }
 
@@ -553,6 +556,7 @@ function viewSettings() {
       field("Nowe karty dziennie", num("newPerDay", 0, 100), "Przy 30 min dziennie dobrze sprawdza się 15–25."),
       field("Cel dzienny (minuty)", num("goalMinutes", 5, 180)),
       check("baseEnabled", "Dokładaj nowe słowa i zwroty z bazy"),
+      field("Poziom nowych słówek w codziennej sesji", sel("minLevel", [["A2", "Od podstaw (A1–A2)"], ["B1", "Od B1 (średnio zaawansowany)"], ["B2", "Od B2 (wyższy średni)"], ["C1", "Tylko C1 (zaawansowany)"]]), "Słowa z Twoich lekcji są dodawane zawsze, niezależnie od poziomu."),
       check("grammarEnabled", "Dokładaj zdania do budowania (gramatyka)")),
     h("div", { class: "card" },
       h("h2", {}, "Lektor"),

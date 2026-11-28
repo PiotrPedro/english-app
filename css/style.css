@@ -456,3 +456,7 @@ body.in-chat { padding-bottom: 0; }
 .fc-help { margin-top: 10px; }
 .done-stats.three { grid-template-columns: repeat(3, 1fr); }
 .card.left { text-align: left; }
+.deck.lv-B1 { border-top: 4px solid #22c55e; }
+.deck.lv-B2 { border-top: 4px solid #f59e0b; }
+.deck.lv-C1 { border-top: 4px solid #ef4444; }
+.seg button { padding-left: 2px; padding-right: 2px; }
