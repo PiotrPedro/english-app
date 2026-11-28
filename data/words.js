@@ -75,7 +75,7 @@ near|blisko
 across|przez (na drugą stronę)
 through|przez (na wskroś)
 against|przeciwko
-like|jak / podobnie do; lubić
+like|jak / podobnie do (np. like me)
 than|niż
 as|jako; tak jak
 there is|jest (istnieje, l. poj.)
@@ -165,14 +165,14 @@ listen|słuchać
 feel|czuć (się)
 want|chcieć
 need|potrzebować
-like|lubić
+to like|lubić
 love|kochać / uwielbiać
 hate|nienawidzić
 prefer|woleć
-hope|mieć nadzieję
+to hope|mieć nadzieję
 try|próbować / starać się
 use|używać
-work|pracować
+to work|pracować
 play|grać / bawić się
 live|mieszkać / żyć
 stay|zostać / przebywać
@@ -184,7 +184,7 @@ finish|kończyć
 stop|zatrzymać / przestać
 continue|kontynuować
 wait|czekać
-open|otwierać
+to open|otwierać
 close|zamykać
 put|kłaść / położyć
 find|znaleźć
@@ -200,7 +200,7 @@ pay attention|zwracać uwagę
 eat|jeść
 drink|pić
 cook|gotować
-sleep|spać
+to sleep|spać
 wake up|budzić się
 get up|wstawać
 sit|siedzieć
@@ -222,7 +222,7 @@ show|pokazywać
 explain|wyjaśniać
 decide|decydować
 choose|wybierać
-change|zmieniać
+to change|zmieniać
 help|pomagać
 meet|spotykać / poznawać
 visit|odwiedzać
@@ -250,7 +250,7 @@ mean|znaczyć / mieć na myśli
 afford|pozwolić sobie (finansowo)
 borrow|pożyczać (od kogoś)
 lend|pożyczać (komuś)
-book|rezerwować
+to book|rezerwować (np. stolik, hotel)
 cancel|odwoływać
 check|sprawdzać
 follow|podążać / śledzić
@@ -331,7 +331,7 @@ warm|ciepły
 cold|zimny
 early|wczesny / wcześnie
 late|późny / spóźniony
-right|prawy / właściwy / mieć rację
+right|prawy / właściwy / słuszny
 wrong|zły (błędny)
 true|prawdziwy
 false|fałszywy
@@ -542,7 +542,7 @@ vegetarian|wegetariański
 
 ## Praca i nauka
 job|praca (posada)
-work|praca / pracować
+work|praca (to, co się robi)
 office|biuro
 company|firma
 meeting|spotkanie / zebranie
@@ -635,7 +635,7 @@ money|pieniądze
 price|cena
 cash|gotówka
 card|karta
-change|reszta / zmiana
+change|reszta (pieniądze) / zmiana
 receipt|paragon
 discount|zniżka
 sale|wyprzedaż / sprzedaż
@@ -670,7 +670,7 @@ nurse|pielęgniarka
 medicine|lekarstwo / medycyna
 pain|ból
 headache|ból głowy
-cold|przeziębienie
+a cold|przeziębienie
 fever|gorączka
 injury|uraz
 hurt|boleć / zranić
@@ -765,7 +765,7 @@ battery|bateria
 society|społeczeństwo
 government|rząd
 law|prawo
-right|prawo (uprawnienie)
+a right|prawo (uprawnienie, np. prawo głosu)
 rule|zasada
 election|wybory
 vote|głosować / głos

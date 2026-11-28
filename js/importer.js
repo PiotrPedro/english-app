@@ -4,27 +4,37 @@ import { settings } from "./store.js";
 const SHAPE = `{
   "title": "English title of the lesson",
   "level": "B1–B2",
-  "summary": "1–2 zdania po polsku o czym była lekcja",
-  "words": [{"en": "word", "pl": "tłumaczenie", "def": "short English definition", "ex": "Example sentence.", "exPl": "Tłumaczenie przykładu.", "extra": false}],
-  "phrases": [{"en": "Useful expression...", "pl": "Tłumaczenie..."}],
-  "sentences": [{"pl": "Zdanie po polsku.", "en": "Natural English translation.||Another correct version."}],
-  "grammar": [{"title": "Grammar point", "explain": "Wyjaśnienie po polsku (możesz użyć <b>)", "examples": [["English example.", "Polski przykład."]]}],
-  "questions": ["Discussion question?"],
+  "summary": "2 zdania po polsku: o czym była lekcja",
+  "words": [{
+    "en": "word or collocation", "pl": "naturalne tłumaczenie", "def": "short English definition",
+    "examples": [["Real-life example sentence.", "Tłumaczenie."], ["Second example from a different situation.", "Tłumaczenie."], ["Third example.", "Tłumaczenie."]],
+    "coll": ["common collocation", "another collocation"],
+    "family": "word family, e.g. mature (adj) · maturity (n) · immature",
+    "mistake": "typowy błąd Polaków / pułapka (po polsku) – albo pusty string",
+    "extra": false
+  }],
+  "phrases": [{"en": "Useful expression for this topic", "pl": "Tłumaczenie"}],
+  "dialogues": [{"title": "Tytuł po polsku", "setting": "Kto i gdzie rozmawia (po polsku)", "lines": [["Name", "English line.", "Polskie tłumaczenie."]]}],
+  "sentences": [{"pl": "Zdanie po polsku.", "en": "Most natural English translation.||Another fully correct version."}],
+  "grammar": [{"title": "Grammar point", "explain": "Wyjaśnienie po polsku (możesz użyć <b>), z typowym błędem Polaków", "examples": [["English example.", "Polski przykład."]]}],
+  "speaking": [{"q": "Discussion question?", "qPl": "Pytanie po polsku", "model": "A natural 3–5 sentence B1–B2 model answer using the lesson vocabulary."}],
   "notes": ["Najważniejsze fakty z lekcji po polsku"]
 }`;
 
-const RULES = `Rules:
-- "words": EVERY vocabulary item from the lesson (extra: false), PLUS 15–25 related, genuinely useful words and collocations on the same topic that the learner will need to talk about it (extra: true). Verbs without "to". Most natural Polish translation; alternatives separated by " / ". "def": short English definition. "ex": a natural B1–B2 example sentence that CONTAINS the word (same or inflected form). "exPl": Polish translation of the example.
-- "phrases": 6–10 useful sentence starters / expressions for discussing this topic.
-- "sentences": 12–15 Polish sentences to translate into English, from simple to harder, mixing lesson vocabulary with basic structures (present simple, past simple, present perfect, future, questions, negatives, modal verbs). "en" = most natural translation; add other fully correct versions separated by "||".
-- "grammar": 1–3 short grammar points that appear in the lesson, explained in Polish, each with 2 examples.
-- "questions": 4–6 discussion questions in English.
-- "notes": key facts from the lesson, short, in Polish.
-- British or American spelling is fine, be consistent.
+const RULES = `Quality rules – this matters most:
+- "words": EVERY vocabulary item from the lesson (extra: false) PLUS 15–20 related, genuinely useful words, phrasal verbs and collocations the learner will need to TALK about this topic in real life (extra: true). Do not just copy the lesson – expand it.
+- Each word needs 2–3 examples from DIFFERENT everyday situations (work, home, friends, shopping, news…), natural spoken English, each containing the word (same or inflected form). No textbook-style or repeated sentences.
+- "coll": 2–3 real collocations. "family": word family when useful. "mistake": a real, specific trap for Polish speakers (false friends, wrong preposition, wrong verb e.g. make/do) – only when there is one.
+- "pl": the most natural Polish equivalent (not word-for-word); alternatives separated by " / ". Verbs without "to".
+- "dialogues": 2 natural dialogues (8–10 short lines each) between two people in realistic situations, using many lesson words. Lines under 15 words.
+- "sentences": 15 Polish sentences to translate, from simple to harder, about the learner's own life and opinions, mixing lesson vocabulary with basic structures (present simple, past simple, present perfect, future, questions, negatives, modals). "en": most natural translation; add other fully correct versions separated by "||".
+- "grammar": 2–4 grammar points that appear in the lesson, explained in Polish, each with 2–3 examples.
+- "speaking": 4–5 discussion questions with model answers.
+- "phrases": 6–8 ready-to-use sentence starters for discussing this topic.
 Return ONLY the JSON object – no markdown fences, no comments.`;
 
 export function lessonPrompt(text) {
-  return `You are helping a Polish learner of English (level about B1–B2). They take private lessons and sometimes struggle to build basic sentences because a word or a verb form is missing. Turn the lesson notes below into study material for a flashcard / translation app, and EXPAND it with related useful content.
+  return `You are an excellent English teacher helping a Polish learner (level about B1–B2). They take private lessons and often get stuck building sentences because a word or a verb form is missing. Turn the lesson notes below into rich study material for a flashcard / translation / speaking app, and EXPAND it well beyond the notes.
 
 Return ONE JSON object with exactly this shape:
 ${SHAPE}
@@ -41,12 +51,12 @@ ${text.trim() || "(see the attached file)"}
 
 export function expandPrompt(lesson) {
   const have = (lesson.words || []).map((w) => w.en).join(", ");
-  return `You are helping a Polish learner of English (level about B1–B2). Below is an existing lesson from their app. ADD NEW material on the same topic only – do not repeat anything that is already there.
+  return `You are an excellent English teacher helping a Polish learner (level about B1–B2). Below is an existing lesson from their app. ADD NEW material on the same topic only – do not repeat anything already there.
 
 Return ONE JSON object with the same shape as below, containing ONLY new items:
 ${SHAPE}
 
-Add: 20 new related words/collocations (extra: true) with examples, 6 new phrases, 12 new translation sentences (simple → harder, practising basic structures and the lesson words), 1–2 new grammar points if useful, 3 new discussion questions. Leave "title", "summary" and "notes" as empty strings / empty array.
+Add: 20 new related words / phrasal verbs / collocations (extra: true) with 2–3 real-life examples each, 6 new phrases, 1 new dialogue, 12 new translation sentences, 1–2 new grammar points if useful, 3 new speaking questions with model answers. Leave "title" and "summary" as empty strings and "notes" as an empty array.
 
 ${RULES}
 
@@ -69,15 +79,21 @@ export function parseLessonJSON(text) {
 function normalize(o) {
   const arr = (x) => (Array.isArray(x) ? x : []);
   const str = (x) => (typeof x === "string" ? x.trim() : "");
+  const pairs = (x) => arr(x).map((e) => (Array.isArray(e) ? [str(e[0]), str(e[1])] : [str(e?.en), str(e?.pl)])).filter((e) => e[0]);
   return {
     title: str(o.title),
     level: str(o.level),
     summary: str(o.summary),
-    words: arr(o.words).map((w) => ({ en: str(w.en), pl: str(w.pl), def: str(w.def), ex: str(w.ex), exPl: str(w.exPl), extra: !!w.extra })).filter((w) => w.en && w.pl),
-    phrases: arr(o.phrases).map((p) => ({ en: str(p.en), pl: str(p.pl), ex: str(p.ex), exPl: str(p.exPl) })).filter((p) => p.en && p.pl),
-    sentences: arr(o.sentences).map((s) => (Array.isArray(s) ? [str(s[0]), str(s[1])] : [str(s.pl), str(s.en)])).filter((s) => s[0] && s[1]),
-    grammar: arr(o.grammar).map((g) => ({ title: str(g.title), explain: str(g.explain), examples: arr(g.examples).filter(Array.isArray) })).filter((g) => g.title),
-    questions: arr(o.questions).map(str).filter(Boolean),
+    words: arr(o.words).map((w) => {
+      const examples = pairs(w.examples);
+      if (!examples.length && w.ex) examples.push([str(w.ex), str(w.exPl)]);
+      return { en: str(w.en), pl: str(w.pl), def: str(w.def), examples, coll: arr(w.coll).map(str).filter(Boolean), family: str(w.family), mistake: str(w.mistake), extra: !!w.extra };
+    }).filter((w) => w.en && w.pl),
+    phrases: arr(o.phrases).map((p) => ({ en: str(p.en), pl: str(p.pl) })).filter((p) => p.en && p.pl),
+    dialogues: arr(o.dialogues).map((d) => ({ title: str(d.title) || "Dialog", setting: str(d.setting), lines: arr(d.lines).map((l) => (Array.isArray(l) ? [str(l[0]), str(l[1]), str(l[2])] : [str(l.who), str(l.en), str(l.pl)])).filter((l) => l[1]) })).filter((d) => d.lines.length),
+    sentences: arr(o.sentences).map((s) => (Array.isArray(s) ? { pl: str(s[0]), en: str(s[1]) } : { pl: str(s.pl), en: str(s.en) })).filter((s) => s.pl && s.en),
+    grammar: arr(o.grammar).map((g) => ({ title: str(g.title), explain: str(g.explain), examples: pairs(g.examples) })).filter((g) => g.title),
+    speaking: [...arr(o.speaking).map((q) => ({ q: str(q.q), qPl: str(q.qPl), model: str(q.model) })), ...arr(o.questions).map((q) => ({ q: str(q), qPl: "", model: "" }))].filter((q) => q.q),
     notes: arr(o.notes).map(str).filter(Boolean),
   };
 }
@@ -96,22 +112,24 @@ export function parseSimple(text) {
     else continue;
     const [en, pl, ex, exPl] = parts.map((p) => p.trim());
     if (!en || !pl) continue;
-    if (en.split(" ").length > 5 && /[.?!]$/.test(en)) sentences.push([pl, en]);
-    else words.push({ en, pl, ex: ex || "", exPl: exPl || "" });
+    if (en.split(" ").length > 5 && /[.?!]$/.test(en)) sentences.push({ pl, en });
+    else words.push({ en, pl, examples: ex ? [[ex, exPl || ""]] : [] });
   }
   return { words, sentences };
 }
 
 export function mergeLesson(lesson, add) {
-  const key = (s) => s.toLowerCase().trim();
+  const key = (s) => String(s || "").toLowerCase().trim();
+  const sEn = (s) => key(Array.isArray(s) ? s[1] : s.en);
   const haveW = new Set((lesson.words || []).map((w) => key(w.en)));
   const haveP = new Set((lesson.phrases || []).map((p) => key(p.en)));
-  const haveS = new Set((lesson.sentences || []).map((s) => key(Array.isArray(s) ? s[1] : s.en)));
+  const haveS = new Set((lesson.sentences || []).map(sEn));
   lesson.words = [...(lesson.words || []), ...add.words.filter((w) => !haveW.has(key(w.en)))];
   lesson.phrases = [...(lesson.phrases || []), ...(add.phrases || []).filter((p) => !haveP.has(key(p.en)))];
-  lesson.sentences = [...(lesson.sentences || []), ...(add.sentences || []).filter((s) => !haveS.has(key(s[1])))];
+  lesson.sentences = [...(lesson.sentences || []), ...(add.sentences || []).filter((s) => !haveS.has(sEn(s)))];
+  lesson.dialogues = [...(lesson.dialogues || []), ...(add.dialogues || [])];
   lesson.grammar = [...(lesson.grammar || []), ...(add.grammar || [])];
-  lesson.questions = [...(lesson.questions || []), ...(add.questions || [])];
+  lesson.speaking = [...(lesson.speaking || []), ...(add.speaking || [])];
   lesson.notes = [...(lesson.notes || []), ...(add.notes || [])];
   return lesson;
 }

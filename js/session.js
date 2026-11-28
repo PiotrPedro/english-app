@@ -1,10 +1,10 @@
 // Sesja nauki: układanie kolejki i ćwiczenia.
-import { ITEMS, ORDER, allLessons, itemsOf, mainEn, PATTERNS } from "./content.js";
+import { ITEMS, ORDER, allLessons, itemsOf, mainEn, PATTERNS, hintsFor, sentencesOf } from "./content.js";
 import { S, settings, today, save } from "./store.js";
 import { review } from "./srs.js";
-import { check, diffWords, variants } from "./check.js";
-import { speak, canListen, listen } from "./speech.js";
-import { h, shuffle, pick, speakerIcon, micIcon, safeHtml } from "./ui.js";
+import { check, variants, canon } from "./check.js";
+import { speak, canListen, listen, stopSpeaking } from "./speech.js";
+import { h, shuffle, pick, speakerIcon, micIcon, safeHtml, icon } from "./ui.js";
 
 const now = () => Date.now();
 const prog = (id) => S().progress[id];
@@ -32,22 +32,20 @@ export function newCandidates(scope = { type: "daily" }) {
   const fresh = (i) => !isHidden(i.id) && !prog(i.id)?.reps;
   if (scope.type !== "daily") {
     const items = scopeItems(scope).filter(fresh);
-    // w lekcji najpierw słowa z lekcji, potem rozszerzenie, zwroty, zdania
-    const rank = (i) => (i.kind === "word" ? (i.extra ? 1 : 0) : i.kind === "phrase" ? 2 : 3);
+    const rank = (i) => (i.kind === "word" ? (i.extra ? 1 : 0) : i.kind === "phrase" ? 2 : i.dlg ? 4 : 3);
     const L = scope.type === "lesson" ? allLessons().find((l) => l.id === scope.id) : null;
     const pos = new Map();
-    if (L) [...(L.words || []), ...(L.phrases || [])].forEach((w, n) => pos.set(w.en.toLowerCase(), n));
-    (L?.sentences || []).forEach((s, n) => pos.set((Array.isArray(s) ? s[1] : s.en).toLowerCase(), n));
+    if (L) {
+      [...(L.words || []), ...(L.phrases || [])].forEach((w, n) => pos.set(w.en.toLowerCase(), n));
+      sentencesOf(L).forEach((s, n) => pos.set(s.en.toLowerCase(), n));
+    }
     const ix = (i) => pos.get(i.en.toLowerCase()) ?? 999;
     return items.sort((a, b) => rank(a) - rank(b) || ix(a) - ix(b));
   }
-  const out = [];
-  const seen = new Set();
+  const out = []; const seen = new Set();
   const push = (i) => { if (i && fresh(i) && !seen.has(i.id)) { seen.add(i.id); out.push(i); } };
-  // 1) lekcje – najnowsze najpierw
   const lessons = [...allLessons()].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
   for (const L of lessons) newCandidates({ type: "lesson", id: L.id }).forEach(push);
-  // 2) baza + zdania gramatyczne przeplatane (co 4. nowa karta to zdanie)
   const base = settings().baseEnabled ? ORDER.map((id) => ITEMS.get(id)) : [];
   const gram = settings().grammarEnabled ? PATTERNS.flatMap((p) => itemsOf("g:" + p.id)) : [];
   let gi = 0;
@@ -56,17 +54,14 @@ export function newCandidates(scope = { type: "daily" }) {
   return out;
 }
 
-export function newLeftToday() {
-  return Math.max(0, settings().newPerDay - today().new);
-}
+export const newLeftToday = () => Math.max(0, settings().newPerDay - today().new);
 
 export function buildQueue(scope = { type: "daily" }, { extraNew = 0 } = {}) {
   const due = dueItems(scope).slice(0, 200).map((i) => i.id);
-  let limit = scope.type === "daily" ? newLeftToday() + extraNew : Math.max(10, newLeftToday() + extraNew);
+  let limit = newLeftToday() + extraNew;
+  if (scope.type !== "daily") limit = Math.min(Math.max(10, limit), 15);
   if (scope.type === "mistakes") limit = 0;
-  if (scope.type !== "daily") limit = Math.min(limit, 15);
   const fresh = newCandidates(scope).slice(0, limit).map((i) => i.id);
-  // przeplot: 2 powtórki, 1 nowa
   const q = []; let di = 0, ni = 0;
   while (di < due.length || ni < fresh.length) {
     if (di < due.length) q.push(due[di++]);
@@ -78,21 +73,20 @@ export function buildQueue(scope = { type: "daily" }, { extraNew = 0 } = {}) {
 
 // ---------- Wybór ćwiczenia ----------
 function clozeOf(item) {
-  if (!item.ex) return null;
-  const ex = item.ex;
-  const en = variants(item.en)[0].replace(/\(.*?\)/g, "").replace(/^to /, "").trim();
-  const lower = ex.toLowerCase();
-  let idx = lower.indexOf(en.toLowerCase());
-  if (idx >= 0 && /\W|^/.test(ex[idx - 1] || " ")) return { before: ex.slice(0, idx), answer: ex.substr(idx, en.length), after: ex.slice(idx + en.length) };
+  const exs = item.examples || [];
+  if (!exs.length) return null;
+  const en = variants(item.en)[0].replace(/\(.*?\)/g, "").replace(/^(to|be) /, "").trim();
+  const forms = [en];
   const words = en.split(" ");
-  if (words.length === 1) {
-    const forms = [en];
-    const v = ITEMS.get("v:" + en.toLowerCase());
-    if (v) forms.push(...v.past.split("/"), ...v.pp.split("/"));
-    const stem = en.length > 4 ? en.slice(0, en.length - (en.endsWith("e") || en.endsWith("y") ? 1 : 0)) : en;
-    const re = new RegExp(`\\b(${forms.map((f) => f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")}|${stem}\\w{0,4})\\b`, "i");
+  const v = ITEMS.get("v:" + words[0].toLowerCase());
+  if (v) for (const f of [...v.past.split("/"), ...v.pp.split("/")]) forms.push([f, ...words.slice(1)].join(" "));
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const stem = words[0].length > 4 ? words[0].replace(/e$|y$/, "") : words[0];
+  const pattern = forms.map(esc).join("|") + "|" + esc(stem) + "\\w{0,4}" + (words.length > 1 ? " " + words.slice(1).map(esc).join(" ") : "");
+  const re = new RegExp(`\\b(${pattern})\\b`, "i");
+  for (const [ex, exPl] of shuffle(exs)) {
     const m = ex.match(re);
-    if (m) return { before: ex.slice(0, m.index), answer: m[0], after: ex.slice(m.index + m[0].length) };
+    if (m) return { before: ex.slice(0, m.index), answer: m[0], after: ex.slice(m.index + m[0].length), full: ex, pl: exPl };
   }
   return null;
 }
@@ -107,42 +101,43 @@ function chooseType(item, p) {
   }
   const cloze = clozeOf(item) ? "cloze" : null;
   if (!p?.reps) return "mc_en_pl";
-  if (s < 2) return pick(["mc_en_pl", "mc_pl_en", "listen_mc"]);
-  if (s < 8) return pick(["mc_pl_en", long ? "tiles" : "type", cloze, "listen_mc"].filter(Boolean));
-  return pick(["type", "type", cloze, long ? "tiles" : "listen_type"].filter(Boolean));
+  if (s < 2) return pick(["mc_en_pl", "mc_pl_en", "listen_mc", cloze].filter(Boolean));
+  if (s < 8) return pick(["mc_pl_en", long ? "tiles" : "type", cloze, cloze, "listen_mc"].filter(Boolean));
+  return pick(["type", "type", cloze, cloze, long ? "tiles" : "listen_type"].filter(Boolean));
 }
 
 function distractors(item, n, field) {
-  const pool = [...ITEMS.values()].filter((i) => i.kind === item.kind && i.id !== item.id && i[field] !== item[field]);
-  const same = pool.filter((i) => i.topic === item.topic);
-  const picked = shuffle(same).slice(0, n);
-  const rest = shuffle(pool).filter((i) => !picked.includes(i));
-  while (picked.length < n && rest.length) {
-    const c = rest.pop();
-    if (!picked.some((x) => x[field] === c[field])) picked.push(c);
+  const val = (i) => (field === "en" ? mainEn(i) : i.pl);
+  const pool = [...ITEMS.values()].filter((i) => i.kind === item.kind && i.id !== item.id && val(i) !== val(item));
+  const same = shuffle(pool.filter((i) => i.topic === item.topic));
+  const picked = [];
+  for (const c of [...same, ...shuffle(pool)]) {
+    if (picked.length >= n) break;
+    if (!picked.some((x) => val(x) === val(c))) picked.push(c);
   }
   return picked;
 }
+
+const PRAISE = ["Świetnie!", "Brawo!", "Dokładnie tak!", "Super!", "Idealnie!", "Tak jest!"];
 
 // ---------- Sesja ----------
 export class Session {
   constructor(root, scope, { onEnd, extraNew = 0 } = {}) {
     this.root = root; this.scope = scope; this.onEnd = onEnd;
     this.queue = buildQueue(scope, { extraNew }).map((id) => ({ id, step: "auto" }));
-    this.done = new Set(); this.total = this.queue.length;
-    this.stats = { answered: 0, correct: 0, wrong: 0, newCount: 0 };
+    this.done = new Set(); this.before = {};
+    this.total = this.queue.length + this.queue.filter((e) => !prog(e.id)?.reps).length;
+    this.steps = 0;
+    this.stats = { answered: 0, correct: 0, wrong: 0, newCount: 0, xp: 0, bestCombo: 0 };
+    this.combo = 0;
     this.lastActivity = now();
     this.timer = setInterval(() => this.tick(), 5000);
-    this.keyHandler = (e) => { if (e.key === "Enter" && this.onEnter) { e.preventDefault(); this.onEnter(); } };
+    this.keyHandler = (e) => { if (e.key === "Enter" && !e.shiftKey && this.onEnter) { e.preventDefault(); this.onEnter(); } };
     document.addEventListener("keydown", this.keyHandler);
   }
-  tick() {
-    if (document.hidden) return;
-    if (now() - this.lastActivity < 90000) { today().seconds += 5; save(); }
-  }
-  stop() { clearInterval(this.timer); document.removeEventListener("keydown", this.keyHandler); speechSynthesis?.cancel?.(); }
+  tick() { if (!document.hidden && now() - this.lastActivity < 90000) { today().seconds += 5; save(); } }
+  stop() { clearInterval(this.timer); document.removeEventListener("keydown", this.keyHandler); stopSpeaking(); }
   touch() { this.lastActivity = now(); }
-
   start() { this.next(); }
 
   next() {
@@ -151,101 +146,119 @@ export class Session {
     if (!entry) return this.finish();
     const item = ITEMS.get(entry.id);
     if (!item) return this.next();
+    this.steps++;
     const p = prog(item.id);
     if (!p?.reps && entry.step === "auto" && !this.done.has(item.id)) {
-      // Nowa karta: najpierw prezentacja, a test kilka kart później
       this.renderIntro(item);
       this.queue.splice(Math.min(3, this.queue.length), 0, { id: item.id, step: "test" });
       return;
     }
-    const type = entry.step === "test" && !p?.reps ? (item.kind === "sentence" ? "tiles" : item.kind === "verb" ? "verb" : "mc_en_pl") : chooseType(item, p);
+    let type = chooseType(item, p);
+    if (entry.step === "test" && !p?.reps) type = item.kind === "sentence" ? "tiles" : item.kind === "verb" ? "verb" : clozeOf(item) && Math.random() < 0.4 ? "cloze" : "mc_en_pl";
     this.render(item, type);
   }
 
   frame(...kids) {
-    const left = this.queue.length;
-    const pct = this.total ? Math.round(((this.total - Math.min(left, this.total)) / this.total) * 100) : 100;
+    const pct = this.total ? Math.min(100, Math.round((this.steps / this.total) * 100)) : 100;
+    this.sheet = null;
     this.root.replaceChildren(
       h("div", { class: "session-top" },
-        h("button", { class: "icon-btn", "aria-label": "Zakończ", onclick: () => this.finish() }, "✕"),
+        h("button", { class: "icon-btn", "aria-label": "Zakończ", onclick: () => this.finish(), html: icon("close") }),
         h("div", { class: "bar" }, h("div", { class: "bar-fill", style: `width:${pct}%` })),
-        h("span", { class: "muted small" }, String(left))),
-      h("div", { class: "card ex" }, ...kids));
+        h("span", { class: "combo" + (this.combo >= 3 ? " hot" : "") }, this.combo >= 3 ? `🔥 ${this.combo}` : "")),
+      h("div", { class: "ex slide-in" }, ...kids));
     this.touch();
   }
 
-  speakBtn(text, big) {
-    const b = h("button", { class: "icon-btn speak" + (big ? " big" : ""), "aria-label": "Posłuchaj", html: speakerIcon, onclick: () => speak(text) });
-    return b;
+  speakBtn(text, cls = "") {
+    return h("button", { class: "icon-btn speak " + cls, "aria-label": "Posłuchaj", html: speakerIcon, onclick: (e) => { e.stopPropagation(); speak(text); } });
   }
 
+  actions(...btns) { return h("div", { class: "ex-actions" }, ...btns); }
+
+  // ---------- Prezentacja nowej karty ----------
   renderIntro(item) {
-    const s = settings();
-    const isVerb = item.kind === "verb";
-    const isSent = item.kind === "sentence";
+    const isVerb = item.kind === "verb", isSent = item.kind === "sentence";
     const en = mainEn(item);
+    const say = isVerb ? `${item.en}, ${item.past}, ${item.pp}` : en;
+    const exs = item.examples || [];
     this.frame(
-      h("div", { class: "tag" }, "Nowe" + (item.extra ? " · rozszerzenie" : "") + " · " + kindLabel(item)),
+      h("div", { class: "tag new" }, "✨ Nowe · " + kindLabel(item) + (item.extra ? " · rozszerzenie" : "")),
+      isSent && item.ctx ? ctxBubble(item) : null,
       isSent ? h("p", { class: "prompt-pl" }, item.pl) : null,
-      h("div", { class: "big-word" }, en, this.speakBtn(isVerb ? `${item.en}, ${item.past}, ${item.pp}` : en)),
+      h("div", { class: "word-head" }, h("div", { class: "big-word" }, en), this.speakBtn(say, "solid")),
       !isSent ? h("p", { class: "pl" }, item.pl) : null,
       item.def ? h("p", { class: "def" }, item.def) : null,
-      item.ex ? h("div", { class: "example" }, h("span", {}, item.ex), this.speakBtn(item.ex), item.exPl ? h("div", { class: "muted small" }, item.exPl) : null) : null,
+      exs.length ? h("div", { class: "examples" }, h("div", { class: "label" }, "Przykłady z życia"),
+        ...exs.slice(0, 3).map(([e, p]) => h("div", { class: "example" }, h("div", { class: "grow" }, h("div", {}, highlight(e, item)), p ? h("div", { class: "muted small" }, p) : null), this.speakBtn(e)))) : null,
+      item.coll?.length ? h("div", { class: "chips" }, h("div", { class: "label" }, "Kolokacje"), ...item.coll.map((c) => h("button", { class: "chip", onclick: () => speak(c) }, c))) : null,
+      item.family ? h("div", { class: "info-line" }, h("span", { class: "label" }, "Rodzina wyrazów"), h("div", {}, item.family)) : null,
+      item.mistake ? h("div", { class: "warn" }, "⚠️ ", item.mistake) : null,
       isSent ? altList(item) : null,
-      h("div", { class: "row gap" },
+      this.actions(
         h("button", { class: "btn ghost", onclick: () => { this.grade(item, 4, true); this.queue = this.queue.filter((e) => e.id !== item.id); this.next(); } }, "Znam to"),
         h("button", { class: "btn primary grow", onclick: () => this.next() }, "Dalej")),
     );
     this.onEnter = () => this.next();
-    if (s.autoSpeak) speak(isVerb ? `${item.en}, ${item.past}, ${item.pp}` : en);
+    if (settings().autoSpeak) speak(say);
   }
 
   render(item, type) {
-    const fn = {
+    ({
       mc_en_pl: () => this.mc(item, "en"), mc_pl_en: () => this.mc(item, "pl"), listen_mc: () => this.mc(item, "listen"),
       type: () => this.typeEx(item, "pl"), listen_type: () => this.typeEx(item, "listen"), cloze: () => this.clozeEx(item),
       tiles: () => this.tiles(item), verb: () => this.verbEx(item),
-    }[type];
-    fn();
+    })[type]();
   }
 
-  // --- wybór z 4 odpowiedzi ---
+  // ---------- wybór z 4 odpowiedzi ----------
   mc(item, mode) {
     const field = mode === "pl" ? "en" : "pl";
     const opts = shuffle([item, ...distractors(item, 3, field)]);
     const en = mainEn(item);
     const header = mode === "listen"
-      ? [h("div", { class: "tag" }, "Posłuchaj i wybierz znaczenie"), h("div", { class: "center" }, this.speakBtn(en, true))]
+      ? [h("div", { class: "tag" }, "🎧 Posłuchaj i wybierz znaczenie"), h("div", { class: "center pad" }, this.speakBtn(en, "huge"))]
       : mode === "en"
-        ? [h("div", { class: "tag" }, "Co to znaczy?"), h("div", { class: "big-word" }, en, this.speakBtn(en))]
+        ? [h("div", { class: "tag" }, "Co to znaczy?"), h("div", { class: "word-head" }, h("div", { class: "big-word" }, en), this.speakBtn(en, "solid"))]
         : [h("div", { class: "tag" }, "Jak to powiedzieć po angielsku?"), h("div", { class: "big-word pl-word" }, item.pl)];
-    const buttons = opts.map((o) => h("button", {
+    const buttons = opts.map((o, k) => h("button", {
       class: "option", onclick: (e) => {
         const ok = o.id === item.id;
         buttons.forEach((b) => (b.disabled = true));
         e.currentTarget.classList.add(ok ? "right" : "wrong");
         buttons[opts.indexOf(item)].classList.add("right");
-        if (mode === "pl" && settings().autoSpeak) speak(en);
         this.feedback(item, ok ? 3 : 1, { inline: true });
       },
-    }, mode === "pl" ? mainEn(o) : o.pl));
+    }, h("span", { class: "opt-key" }, String(k + 1)), h("span", {}, mode === "pl" ? mainEn(o) : o.pl)));
     this.frame(...header, h("div", { class: "options" }, buttons));
     if (mode === "listen") setTimeout(() => speak(en), 250);
     else if (mode === "en" && settings().autoSpeak) speak(en);
   }
 
-  // --- wpisywanie ---
+  hintBox(item) {
+    const hints = hintsFor(item);
+    if (!hints.length) return [null, () => false];
+    let used = false;
+    const box = h("div", { class: "hints", hidden: true }, ...hints.map((x) => h("span", { class: "hint" }, h("b", {}, x.en), " = ", x.pl)));
+    const btn = h("button", { class: "btn ghost small hint-btn", onclick: () => { used = true; box.hidden = false; btn.remove(); } }, "💡 Brakuje słówka? Podpowiedź");
+    return [h("div", {}, btn, box), () => used];
+  }
+
+  // ---------- wpisywanie ----------
   typeEx(item, mode) {
     const isSent = item.kind === "sentence";
     const input = h("textarea", { class: "answer", rows: isSent ? 3 : 1, autocapitalize: "off", autocomplete: "off", autocorrect: "off", spellcheck: "false", placeholder: "Wpisz po angielsku…" });
+    const [hintEl, hintUsed] = mode === "listen" ? [null, () => false] : this.hintBox(item);
     const submit = (giveUp) => {
+      if (!giveUp && !input.value.trim()) return input.focus();
       const r = giveUp ? { ok: false, best: variants(item.en, isSent ? "||" : "/")[0] } : check(input.value, item.en, { sentence: isSent || item.kind === "phrase" });
       input.disabled = true;
-      const g = r.ok === "exact" ? 3 : r.ok ? 2 : 1;
-      this.feedback(item, g, { user: giveUp ? "" : input.value, result: r });
+      let g = r.ok === "exact" ? 3 : r.ok ? 2 : 1;
+      if (g === 3 && hintUsed()) g = 2;
+      this.feedback(item, g, { user: giveUp ? "" : input.value, result: r, hinted: hintUsed() });
     };
     const mic = canListen() ? h("button", {
-      class: "icon-btn", html: micIcon, "aria-label": "Powiedz", onclick: async (e) => {
+      class: "icon-btn mic", html: micIcon, "aria-label": "Powiedz", onclick: async (e) => {
         const b = e.currentTarget; b.classList.add("rec");
         try { const alts = await listen(); if (alts[0]) input.value = alts[0]; } catch { }
         b.classList.remove("rec");
@@ -253,178 +266,222 @@ export class Session {
     }) : null;
     const en = mainEn(item);
     this.frame(
-      h("div", { class: "tag" }, mode === "listen" ? "Posłuchaj i zapisz" : isSent ? "Przetłumacz zdanie" : "Napisz po angielsku"),
-      mode === "listen" ? h("div", { class: "center" }, this.speakBtn(en, true)) : h("p", { class: isSent ? "prompt-pl" : "big-word pl-word" }, item.pl),
-      mode !== "listen" && item.kind !== "sentence" && item.def ? h("p", { class: "def" }, item.def) : null,
+      h("div", { class: "tag" }, mode === "listen" ? "🎧 Posłuchaj i zapisz" : isSent ? "✍️ Przetłumacz zdanie" : "✍️ Napisz po angielsku"),
+      isSent && item.ctx ? ctxBubble(item) : null,
+      mode === "listen" ? h("div", { class: "center pad" }, this.speakBtn(en, "huge")) : h("p", { class: isSent ? "prompt-pl" : "big-word pl-word" }, item.pl),
+      mode !== "listen" && !isSent && item.def ? h("p", { class: "def" }, item.def) : null,
       h("div", { class: "answer-row" }, input, mic),
-      h("div", { class: "row gap" },
+      hintEl,
+      this.actions(
         h("button", { class: "btn ghost", onclick: () => submit(true) }, "Nie wiem"),
         h("button", { class: "btn primary grow", onclick: () => submit(false) }, "Sprawdź")),
     );
     this.onEnter = () => submit(false);
     if (mode === "listen") setTimeout(() => speak(en), 250);
-    setTimeout(() => input.focus(), 50);
+    setTimeout(() => input.focus(), 80);
   }
 
-  // --- luka w zdaniu ---
+  // ---------- luka w zdaniu ----------
   clozeEx(item) {
     const c = clozeOf(item);
-    const input = h("input", { class: "answer inline", autocapitalize: "off", autocomplete: "off", autocorrect: "off", spellcheck: "false" });
+    if (!c) return this.mc(item, "pl");
+    const input = h("input", { class: "answer inline", autocapitalize: "off", autocomplete: "off", autocorrect: "off", spellcheck: "false", style: `width:${Math.max(5, c.answer.length * 0.75 + 2)}em` });
     const submit = (giveUp) => {
+      if (!giveUp && !input.value.trim()) return input.focus();
       input.disabled = true;
       let r = giveUp ? { ok: false } : check(input.value, c.answer);
-      if (!r.ok && !giveUp && check(input.value, item.en).ok) r = { ok: "close", note: `Dobre słowo, ale w tym zdaniu forma: „${c.answer}”.` };
-      this.feedback(item, r.ok === "exact" ? 3 : r.ok ? 2 : 1, { user: input.value, result: { ...r, best: c.answer }, showEx: true });
+      if (!r.ok && !giveUp && check(input.value, item.en).ok) r = { ok: "close", note: `Dobre słowo, ale w tym zdaniu potrzebna forma „${c.answer}”.` };
+      input.classList.add(r.ok ? "right" : "wrong");
+      this.feedback(item, r.ok === "exact" ? 3 : r.ok ? 2 : 1, { user: input.value, result: { ...r, best: c.answer }, example: [c.full, c.pl] });
     };
     this.frame(
-      h("div", { class: "tag" }, "Uzupełnij lukę"),
+      h("div", { class: "tag" }, "🧩 Uzupełnij lukę"),
       h("p", { class: "cloze" }, c.before, input, c.after),
-      h("p", { class: "muted" }, "Podpowiedź: ", h("b", {}, item.pl)),
-      item.exPl ? h("p", { class: "muted small" }, item.exPl) : null,
-      h("div", { class: "row gap" },
+      c.pl ? h("p", { class: "muted" }, c.pl) : null,
+      h("p", { class: "hint-line" }, "Podpowiedź: ", h("b", {}, item.pl)),
+      this.actions(
         h("button", { class: "btn ghost", onclick: () => submit(true) }, "Nie wiem"),
         h("button", { class: "btn primary grow", onclick: () => submit(false) }, "Sprawdź")),
     );
     this.onEnter = () => submit(false);
-    setTimeout(() => input.focus(), 50);
+    setTimeout(() => input.focus(), 80);
   }
 
-  // --- układanie zdania z kafelków ---
+  // ---------- układanie zdania z kafelków ----------
   tiles(item) {
     const target = variants(item.en, "||")[0];
     const tokens = target.replace(/[.!?]+$/, "").split(/\s+/);
-    const others = [...ITEMS.values()].filter((i) => (i.kind === "sentence" || i.kind === "phrase") && i.id !== item.id);
+    const lowerTokens = tokens.map((t) => t.toLowerCase().replace(/[,.]/g, ""));
+    // dystraktory: typowe pułapki gramatyczne + słowa z innych zdań
+    const traps = ["do", "does", "did", "is", "are", "was", "have", "has", "to", "the", "a", "in", "on", "at", "for", "will", "been", "went", "goes"];
     const extra = new Set();
-    for (let tries = 0; extra.size < 3 && tries < 30; tries++) {
+    for (const t of shuffle(traps)) { if (extra.size >= 2) break; if (!lowerTokens.includes(t)) extra.add(t); }
+    const others = [...ITEMS.values()].filter((i) => i.kind === "sentence" && i.id !== item.id);
+    for (let tries = 0; extra.size < 4 && tries < 30; tries++) {
       const w = pick(pick(others).en.split("||")[0].replace(/[.!?,]/g, "").split(" "));
-      if (w && !tokens.map((t) => t.toLowerCase()).includes(w.toLowerCase())) extra.add(w);
+      if (w && !lowerTokens.includes(w.toLowerCase())) extra.add(w);
     }
     const bank = shuffle([...tokens, ...extra].map((t, i) => ({ t, i })));
     const chosen = [];
     const line = h("div", { class: "tile-line" });
     const pool = h("div", { class: "tile-pool" });
+    const [hintEl, hintUsed] = this.hintBox(item);
     const redraw = () => {
-      line.replaceChildren(...chosen.map((c) => h("button", { class: "tile", onclick: () => { chosen.splice(chosen.indexOf(c), 1); redraw(); } }, c.t)));
+      line.replaceChildren(...(chosen.length ? chosen.map((c) => h("button", { class: "tile", onclick: () => { chosen.splice(chosen.indexOf(c), 1); redraw(); } }, c.t)) : [h("span", { class: "placeholder" }, "Dotykaj słów poniżej…")]));
       pool.replaceChildren(...bank.map((c) => h("button", { class: "tile" + (chosen.includes(c) ? " used" : ""), disabled: chosen.includes(c), onclick: () => { chosen.push(c); redraw(); } }, c.t)));
     };
     redraw();
     const submit = (giveUp) => {
+      if (!giveUp && !chosen.length) return;
       const text = chosen.map((c) => c.t).join(" ");
       const r = giveUp ? { ok: false, best: target } : check(text, item.en, { sentence: true });
-      const g = r.ok === "exact" ? 3 : r.ok ? 2 : 1;
+      let g = r.ok === "exact" ? 3 : r.ok ? 2 : 1;
+      if (g === 3 && hintUsed()) g = 2;
       [...pool.children, ...line.children].forEach((b) => (b.disabled = true));
-      this.feedback(item, g, { user: giveUp ? "" : text, result: r });
+      this.feedback(item, g, { user: giveUp ? "" : text, result: r, hinted: hintUsed() });
     };
     this.frame(
-      h("div", { class: "tag" }, "Ułóż zdanie po angielsku"),
+      h("div", { class: "tag" }, item.dlg ? `💬 Dialog: ${item.dlg}` : "🧱 Ułóż zdanie po angielsku"),
+      item.ctx ? ctxBubble(item) : null,
       h("p", { class: "prompt-pl" }, item.pl),
-      line, pool,
-      h("div", { class: "row gap" },
+      line, pool, hintEl,
+      this.actions(
         h("button", { class: "btn ghost", onclick: () => submit(true) }, "Nie wiem"),
         h("button", { class: "btn primary grow", onclick: () => submit(false) }, "Sprawdź")),
     );
     this.onEnter = () => submit(false);
   }
 
-  // --- formy czasownika nieregularnego ---
+  // ---------- formy czasownika nieregularnego ----------
   verbEx(item) {
-    const i1 = h("input", { class: "answer", placeholder: "2. forma (past simple)", autocapitalize: "off", autocomplete: "off", autocorrect: "off", spellcheck: "false" });
-    const i2 = h("input", { class: "answer", placeholder: "3. forma (past participle)", autocapitalize: "off", autocomplete: "off", autocorrect: "off", spellcheck: "false" });
+    const opts = { autocapitalize: "off", autocomplete: "off", autocorrect: "off", spellcheck: "false" };
+    const i1 = h("input", { class: "answer", placeholder: "2. forma – Past Simple", ...opts });
+    const i2 = h("input", { class: "answer", placeholder: "3. forma – Past Participle", ...opts });
     const submit = (giveUp) => {
-      const a = giveUp ? false : check(i1.value, item.past).ok;
-      const b = giveUp ? false : check(i2.value, item.pp).ok;
+      const a = giveUp ? false : !!check(i1.value, item.past).ok;
+      const b = giveUp ? false : !!check(i2.value, item.pp).ok;
       i1.disabled = i2.disabled = true;
       i1.classList.add(a ? "right" : "wrong"); i2.classList.add(b ? "right" : "wrong");
-      this.feedback(item, a && b ? 3 : a || b ? 1 : 1, { result: { ok: a && b ? "exact" : false, best: mainEn(item) } });
+      this.feedback(item, a && b ? 3 : 1, { result: { ok: a && b ? "exact" : false, best: mainEn(item) } });
     };
     this.frame(
-      h("div", { class: "tag" }, "Czasownik nieregularny"),
-      h("div", { class: "big-word" }, item.en, this.speakBtn(item.en)),
+      h("div", { class: "tag" }, "🔁 Czasownik nieregularny"),
+      h("div", { class: "word-head" }, h("div", { class: "big-word" }, item.en), this.speakBtn(item.en, "solid")),
       h("p", { class: "pl" }, item.pl),
+      h("p", { class: "muted small" }, `Wczoraj… (I ${"___"} yesterday) · Już… (I have ${"___"})`),
       i1, i2,
-      h("div", { class: "row gap" },
+      this.actions(
         h("button", { class: "btn ghost", onclick: () => submit(true) }, "Nie wiem"),
         h("button", { class: "btn primary grow", onclick: () => submit(false) }, "Sprawdź")),
     );
     this.onEnter = () => (document.activeElement === i1 ? i2.focus() : submit(false));
-    setTimeout(() => i1.focus(), 50);
+    setTimeout(() => i1.focus(), 80);
   }
 
-  // --- ocena i informacja zwrotna ---
+  // ---------- ocena ----------
   grade(item, g, silent) {
-    const first = !this.done.has(item.id);
-    if (first) {
+    if (!this.done.has(item.id)) {
       this.done.add(item.id);
       const before = prog(item.id);
-      (this.before ||= {})[item.id] = before;
+      this.before[item.id] = before;
       if (!before?.reps) { today().new++; this.stats.newCount++; }
-      const next = review(before, g);
-      next.lastG = g;
-      S().progress[item.id] = next;
+      S().progress[item.id] = { ...review(before, g), lastG: g };
       today().reviews++;
       this.stats.answered++;
     }
     if (!silent) {
-      if (g >= 2) { today().correct++; this.stats.correct++; } else { today().wrong++; this.stats.wrong++; }
+      if (g >= 2) {
+        today().correct++; this.stats.correct++; this.combo++;
+        const xp = g === 3 ? 10 + Math.min(this.combo, 10) : 5;
+        today().xp = (today().xp || 0) + xp; this.stats.xp += xp;
+        this.stats.bestCombo = Math.max(this.stats.bestCombo, this.combo);
+      } else {
+        today().wrong++; this.stats.wrong++; this.combo = 0;
+        navigator.vibrate?.(60);
+      }
     }
-    // błędna odpowiedź – karta wraca jeszcze w tej sesji
     if (g === 1) this.queue.splice(Math.min(4, this.queue.length), 0, { id: item.id, step: "retry" });
     save();
   }
 
-  feedback(item, g, { user, result, inline, showEx } = {}) {
+  feedback(item, g, { user, result, inline, example, hinted } = {}) {
     this.grade(item, g);
     const en = mainEn(item);
-    const ex = this.root.querySelector(".ex");
+    const best = item.kind === "verb" ? en : (result?.best || en);
     const ok = g >= 2;
-    const box = h("div", { class: "feedback " + (g === 3 ? "good" : g === 2 ? "close" : "bad") });
-    const title = g === 3 ? pick(["Świetnie!", "Dobrze!", "Brawo!", "Tak jest!"]) : g === 2 ? (result?.note || (result?.ok === "article" ? "Prawie – uważaj na a / an / the." : "Prawie – mała literówka.")) : "Jeszcze nie – zapamiętaj:";
-    box.append(h("div", { class: "fb-title" }, title));
-    if (!inline || !ok) {
-      box.append(h("div", { class: "fb-answer" }, result?.best && item.kind !== "verb" ? result.best : en, this.speakBtn(result?.best || en)));
-      if (user && !ok && item.kind !== "verb") {
-        box.append(h("div", { class: "diff" }, "Twoja odpowiedź: ", h("span", { class: "strike" }, user)));
-        const words = diffWords(user, result?.best || en);
-        box.append(h("div", { class: "diff" }, "Brakowało: ", ...words.filter((w) => !w.ok).map((w) => h("span", { class: "miss" }, w.w + " "))));
-      }
-      if (item.kind !== "sentence") box.append(h("div", { class: "muted" }, item.pl));
-      else { const alt = altList(item, result?.best); if (alt) box.append(alt); }
-    }
-    if ((showEx || !ok) && item.ex) box.append(h("div", { class: "example small" }, item.ex, item.exPl ? h("div", { class: "muted" }, item.exPl) : null));
-    const actions = h("div", { class: "row gap" });
+    const cls = g === 3 ? "good" : g === 2 ? "close" : "bad";
+    const title = g === 3 ? pick(PRAISE)
+      : g === 2 ? (result?.note || (hinted ? "Dobrze – z podpowiedzią." : result?.ok === "article" ? "Prawie – uważaj na a / an / the." : "Prawie – mała literówka."))
+        : "Jeszcze nie. Prawidłowo:";
+    const sheet = h("div", { class: "sheet " + cls },
+      h("div", { class: "fb-title" }, h("span", { html: icon(ok ? "check" : "x") }), title),
+      (!inline || !ok) ? h("div", { class: "fb-answer" }, h("span", {}, best), this.speakBtn(item.kind === "verb" ? `${item.en}, ${item.past}, ${item.pp}` : best)) : null,
+      user && g < 3 && item.kind !== "verb" && best.split(" ").length >= 3 ? diffView(user, best) : user && g < 3 && item.kind !== "verb" ? h("div", { class: "diff" }, h("div", {}, h("span", { class: "label" }, "Ty: "), h("span", { class: "strike" }, user))) : null,
+      item.kind !== "sentence" && (!inline || !ok) ? h("div", { class: "muted" }, item.pl) : null,
+      item.kind === "sentence" ? altList(item, best) : null,
+      !ok && example ? h("div", { class: "fb-ex" }, example[0], example[1] ? h("div", { class: "muted small" }, example[1]) : null) : null,
+      !ok && !example && item.examples?.[0] ? h("div", { class: "fb-ex" }, item.examples[0][0], h("div", { class: "muted small" }, item.examples[0][1] || "")) : null,
+      !ok && item.mistake ? h("div", { class: "warn small" }, "⚠️ ", item.mistake) : null,
+    );
+    const acts = h("div", { class: "row gap" });
     if (!ok && user) {
-      actions.append(h("button", {
+      acts.append(h("button", {
         class: "btn ghost small", onclick: () => {
-          // użytkownik uważa, że miał dobrze – poprawiamy ocenę
-          S().progress[item.id] = { ...review(this.before?.[item.id], 3), lastG: 3 };
+          S().progress[item.id] = { ...review(this.before[item.id], 3), lastG: 3 };
           this.queue = this.queue.filter((e) => !(e.id === item.id && e.step === "retry"));
           today().wrong--; today().correct++; this.stats.wrong--; this.stats.correct++;
           save(); this.next();
         },
       }, "Miałem dobrze"));
     }
-    actions.append(h("button", { class: "btn primary grow", onclick: () => this.next() }, "Dalej"));
-    box.append(actions);
-    ex.append(box);
-    box.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    if (settings().autoSpeak && item.kind !== "verb") speak(result?.best || en);
-    else if (item.kind === "verb") speak(`${item.en}, ${item.past}, ${item.pp}`);
+    acts.append(h("button", { class: "btn grow " + (ok ? "primary good-btn" : "primary bad-btn"), onclick: () => this.next() }, "Dalej"));
+    sheet.append(acts);
+    this.root.querySelector(".ex-actions")?.remove();
+    this.root.append(sheet);
+    requestAnimationFrame(() => sheet.classList.add("up"));
+    if (item.kind === "verb") speak(`${item.en}, ${item.past}, ${item.pp}`);
+    else if (settings().autoSpeak || !ok) speak(best);
     this.onEnter = () => this.next();
   }
 
-  finish() {
-    this.stop();
-    save(true);
-    this.onEnd?.(this.stats);
-  }
+  finish() { this.stop(); save(true); this.onEnd?.(this.stats); }
+}
+
+// ---------- pomocnicze ----------
+function ctxBubble(item) {
+  return h("div", { class: "bubble" }, h("span", { class: "who" }, item.ctx.who + ":"), " ", item.ctx.en,
+    h("button", { class: "icon-btn speak tiny", html: speakerIcon, onclick: () => speak(item.ctx.en) }));
+}
+
+function highlight(sentence, item) {
+  const w = item.en.split(" / ")[0].replace(/^(to|be) /, "").replace(/\(.*?\)/g, "").trim();
+  const first = w.split(" ")[0];
+  if (first.length < 2) return sentence;
+  const re = new RegExp(`\\b(${first.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").slice(0, Math.max(3, first.length - 1))}\\w*)`, "i");
+  const m = sentence.match(re);
+  if (!m) return sentence;
+  return h("span", {}, sentence.slice(0, m.index), h("mark", {}, m[0]), sentence.slice(m.index + m[0].length));
+}
+
+function diffView(user, best) {
+  const b = canon(best).split(" "), u = canon(user).split(" ");
+  const uset = new Map(); u.forEach((w) => uset.set(w, (uset.get(w) || 0) + 1));
+  const bset = new Set(b);
+  const words = b.map((w) => { const has = uset.get(w) > 0; if (has) uset.set(w, uset.get(w) - 1); return h("span", { class: has ? "w-ok" : "w-miss" }, w); });
+  const extra = u.filter((w) => !bset.has(w));
+  return h("div", { class: "diff" },
+    h("div", {}, h("span", { class: "label" }, "Ty: "), h("span", { class: "strike" }, user)),
+    h("div", { class: "diff-words" }, ...words.flatMap((w) => [w, " "])),
+    extra.length ? h("div", { class: "small muted" }, "Niepotrzebne: ", extra.map((w) => h("span", { class: "w-extra" }, w + " "))) : null);
 }
 
 function altList(item, shown) {
   const vs = variants(item.en, "||").filter((v) => v !== shown);
-  if (vs.length <= (shown ? 0 : 1)) return null;
-  return h("div", { class: "muted small" }, "Też poprawnie: " + vs.slice(shown ? 0 : 1).join(" · "));
+  const rest = shown ? vs : vs.slice(1);
+  if (!rest.length) return null;
+  return h("div", { class: "muted small" }, "Też poprawnie: " + rest.join(" · "));
 }
 
 export function kindLabel(i) {
-  return { word: "słowo", phrase: "zwrot", sentence: "zdanie", verb: "czasownik" }[i.kind];
+  return { word: "słowo", phrase: "zwrot", sentence: i.dlg ? "zdanie z dialogu" : "zdanie", verb: "czasownik" }[i.kind];
 }

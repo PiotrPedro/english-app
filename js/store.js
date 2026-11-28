@@ -52,7 +52,7 @@ export function todayKey(t = Date.now()) {
 }
 export function today() {
   const k = todayKey();
-  if (!state.days[k]) state.days[k] = { new: 0, reviews: 0, seconds: 0, correct: 0, wrong: 0 };
+  if (!state.days[k]) state.days[k] = { new: 0, reviews: 0, seconds: 0, correct: 0, wrong: 0, xp: 0 };
   return state.days[k];
 }
 
@@ -63,6 +63,10 @@ export function streak() {
   if (!(state.days[todayKey(d)]?.reviews > 0)) d.setDate(d.getDate() - 1);
   while (state.days[todayKey(d)]?.reviews > 0) { n++; d.setDate(d.getDate() - 1); }
   return n;
+}
+
+export function totalXp() {
+  return Object.values(state.days).reduce((a, d) => a + (d.xp || 0), 0);
 }
 
 export function exportData() {
